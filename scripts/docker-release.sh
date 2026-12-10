@@ -8,6 +8,7 @@
 # The image is built from the WAR, which is a build product (gitignored): build it first (./gradlew moquiAddRuntime, build mode). It carries the runtime and the components
 # (moqui-customer: the entities, services and seed data of customer/configs/moqui and customer/seed-data). The script refuses a war that is older than the last commit
 # of those customer files or of the framework, or built from a modified framework; ALLOW_STALE_WAR=1 skips that check.
+# BUILD THE WAR WITH JDK 11 (JAVA_HOME=<a temurin-11>): the image runs Java 11 and the script refuses a war whose classes are for another Java (ALLOW_OTHER_JAVA=1 skips that).
 # Settings, from the environment:  REGISTRY (rovnaniksk.azurecr.io/ips), DOCKER_COMPOSE_WAIT_VERSION (2.12.1), CONTAINER_ENGINE (docker, else podman).
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$here/.."
@@ -46,6 +47,12 @@ if [[ "${ALLOW_STALE_WAR:-0}" != "1" ]]; then
     echo "Rebuild it (./gradlew moquiAddRuntime), or ALLOW_STALE_WAR=1 to build from it anyway." >&2
     exit 2
   fi
+fi
+# the runtime of the image is Java 11 (Dockerfile-from-war): refuse a war whose classes are for another Java. Build it with JDK 11 (JAVA_HOME=<a temurin-11>), not the JDK of the day.
+major="$(unzip -p "$war" MoquiStart.class | od -An -j6 -N2 -tu1 | awk '{print $1*256+$2}')"
+if [[ "${ALLOW_OTHER_JAVA:-0}" != "1" && "$major" != "55" ]]; then
+  echo "$war holds classes of major version $major (55 = Java 11), the image runs Java 11. Rebuild with JDK 11: JAVA_HOME=<temurin-11> ./gradlew moquiAddRuntime" >&2
+  exit 2
 fi
 [[ -z "$(git status --porcelain)" ]] || echo "warning: the working tree has uncommitted changes; the image does not match commit $sha" >&2
 

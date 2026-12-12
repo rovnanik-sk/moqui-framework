@@ -1,7 +1,6 @@
 package ars.rockycube.messaging
 
 import ars.rockycube.stomp.HttpHeaders
-import ars.rockycube.stomp.listener.DisconnectListener
 import org.moqui.context.ExecutionContextFactory
 import org.moqui.context.ToolFactory
 import org.slf4j.Logger
@@ -59,13 +58,7 @@ class MessageRelayToolFactory implements ToolFactory<MessageRelayTool> {
     @Override
     void destroy() {
         if (messaging != null) try {
-            messaging.stompClient.disconnect(new DisconnectListener() {
-                @Override
-                void onDisconnect() {
-                    logger.info('Disconnecting MessageRelayTool')
-                }
-            })
-
+            messaging.close()
             logger.info("MessageRelayTool closed")
         } catch (Throwable t) { logger.error("Error while MessageRelayTool client close procedure.", t) }
     }

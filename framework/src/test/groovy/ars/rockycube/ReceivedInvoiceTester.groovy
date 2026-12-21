@@ -164,4 +164,45 @@ class ReceivedInvoiceTester extends Specification {
         after.eventStatus == 'PENDING'
         (after.eventSeq as Long) > (before as Long)
     }
+
+    private Map stored(String id, String version, String name, byte[] content, String attachment = 'att-1', String doc = 'doc-1') {
+        return ec.service.sync().name(SVC + 'mark#FileStored').parameters([krosId: id, lastModified: version, name: name, engineDocId: doc,
+                engineAttachmentId: attachment, sha256: sha(content)]).call()
+    }
+
+    def "a file the engine holds is cleared here, with the hash checked first and the place remembered"() {
+        given:
+        put('T9', '2026-12-02T10:00:00Z')
+        file('T9', '2026-12-02T10:00:00Z', 'inv.xml', XML)
+        file('T9', '2026-12-02T10:00:00Z', 'inv.pdf', PDF)
+        when: 'the engine reports another hash: nothing is cleared'
+        ec.service.sync().name(SVC + 'mark#FileStored').parameters([krosId: 'T9', lastModified: '2026-12-02T10:00:00Z', name: 'inv.pdf', engineDocId: 'doc-9',
+                engineAttachmentId: 'a-1', sha256: 'f' * 64]).call()
+        def still = ec.entity.find('ars.rockycube.einvoice.ReceivedInvoiceFile').condition([krosId: 'T9', name: 'inv.pdf']).one()
+        then:
+        ec.message.hasError()
+        still.file != null && still.engineAttachmentId == null
+        when: 'the hash matches'
+        ec.message.clearErrors()
+        stored('T9', '2026-12-02T10:00:00Z', 'inv.pdf', PDF, 'a-1', 'doc-9')
+        stored('T9', '2026-12-02T10:00:00Z', 'inv.pdf', PDF, 'a-1', 'doc-9')          // repeatable
+        def done = ec.entity.find('ars.rockycube.einvoice.ReceivedInvoiceFile').condition([krosId: 'T9', name: 'inv.pdf']).one()
+        def other = ec.entity.find('ars.rockycube.einvoice.ReceivedInvoiceFile').condition([krosId: 'T9', name: 'inv.xml']).one()
+        def v = ec.entity.find('ars.rockycube.einvoice.ReceivedInvoice').condition([krosId: 'T9']).one()
+        then:
+        !ec.message.hasError()
+        done.file == null && done.engineAttachmentId == 'a-1' && done.engineStoredDate != null && done.receivedDate != null && done.size == PDF.length
+        other.file != null                                                    // only the file the engine confirmed
+        v.engineDocId == 'doc-9'
+        when: 'the same file is pushed again by the tool: it is not staged again'
+        file('T9', '2026-12-02T10:00:00Z', 'inv.pdf', PDF)
+        then:
+        ec.entity.find('ars.rockycube.einvoice.ReceivedInvoiceFile').condition([krosId: 'T9', name: 'inv.pdf']).one().file == null
+        when: 'another engine document for the same version is refused'
+        ec.message.clearErrors()
+        stored('T9', '2026-12-02T10:00:00Z', 'inv.xml', XML, 'a-2', 'doc-OTHER')
+        then:
+        ec.message.hasError()
+        ec.message.clearErrors() == null || true
+    }
 }
